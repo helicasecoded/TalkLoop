@@ -40,11 +40,13 @@ io.on('connection', s => {
   const ip = ipOf(s);
   if (banned.has(ip)) { s.emit('banned'); return s.disconnect(); }
 
+  s.on('stop', () => unpair(s));
   s.on('next', d => {
     unpair(s);
+    s.mode = d?.mode === 'text' ? 'text' : 'video';
     s.me = ['male', 'female', 'other'].includes(d?.me) ? d.me : 'other';
     s.want = ['male', 'female', 'any'].includes(d?.want) ? d.want : 'any';
-    const fits = (a, b) => a.want === 'any' || a.want === b.me;
+    const fits = (a, b) => a.mode === b.mode && (a.want === 'any' || a.want === b.me);
     const i = queue.findIndex(u => u.connected && fits(s, u) && fits(u, s));
     if (i >= 0) {
       const p = queue.splice(i, 1)[0];
@@ -60,8 +62,9 @@ io.on('connection', s => {
     const img = typeof d?.img === 'string' && d.img.startsWith('data:image/jpeg;base64,') ? d.img : null;
     const auto = !!d?.auto;
     const reason = d?.reason === 'gender' ? 'Fake gender' : 'Nudity / abuse';
+    const chat = Array.isArray(d?.chat) ? d.chat.slice(-10).map(t => String(t).slice(0, 500)) : [];
     reported.set(p.id, ipOf(p));
-    io.to('admins').emit('flag', { id: p.id, auto, reason, img }); // the image is not saved
+    io.to('admins').emit('flag', { id: p.id, auto, reason, img, chat }); // the image is not saved
     unpair(s);
     s.emit('left');
     if (auto) {
