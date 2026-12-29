@@ -43,15 +43,17 @@ io.on('connection', s => {
   s.on('stop', () => unpair(s));
   s.on('next', d => {
     unpair(s);
+    s.did = String(d?.did || s.id).slice(0, 40);
+    s.blocked = new Set(Array.isArray(d?.blocked) ? d.blocked.slice(-200) : []);
     s.mode = d?.mode === 'text' ? 'text' : 'video';
     s.me = ['male', 'female', 'other'].includes(d?.me) ? d.me : 'other';
     s.want = ['male', 'female', 'any'].includes(d?.want) ? d.want : 'any';
-    const fits = (a, b) => a.mode === b.mode && (a.want === 'any' || a.want === b.me);
+    const fits = (a, b) => !a.blocked.has(b.did) && a.mode === b.mode && (a.want === 'any' || a.want === b.me);
     const i = queue.findIndex(u => u.connected && fits(s, u) && fits(u, s));
     if (i >= 0) {
       const p = queue.splice(i, 1)[0];
       s.partner = p; p.partner = s;
-      s.emit('matched', true); p.emit('matched', false);
+      s.emit('matched', true, p.did); p.emit('matched', false, s.did);
     } else queue.push(s);
   });
   s.on('signal', d => s.partner?.emit('signal', d));
