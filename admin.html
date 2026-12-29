@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moderator</title>
+<style>body{font:16px system-ui;margin:12px}img{max-width:100%;filter:blur(16px);display:block}button{padding:8px 16px;margin:6px 6px 16px 0}</style>
+<h1>Moderator</h1>
+<p id="state">Not connected</p>
+<div id="list"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io({ auth: { key: prompt('Admin key') } });
+socket.on('connect', () => state.textContent = 'Waiting for reports. Keep this page open. Tap an image to unblur.');
+socket.on('disconnect', () => state.textContent = 'Disconnected. Check the key and reload.');
+socket.on('flag', f => {
+  const box = document.createElement('div');
+  box.append(f.auto ? 'Auto flag' : 'User report: ' + f.reason);
+  if (f.img) { const i = new Image(); i.src = f.img; i.onclick = () => i.style.filter = ''; box.append(i); }
+  for (const [name, act] of [['Ban', () => socket.emit('ban', f.id)], ['Ignore', () => {}]]) {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onclick = () => { act(); box.remove(); };
+    box.append(b);
+  }
+  list.prepend(box);
+});
+</script>
