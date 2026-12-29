@@ -87,7 +87,13 @@ let timer;
 const status = t => $('status').textContent = t;
 const add = t => { const p = document.createElement('div'); p.textContent = t; $('log').append(p); $('log').scrollTop = 1e9; };
 const video = () => $('mode').value === 'video';
-let heard = [];
+let heard = [], partner;
+// Block list stays in this browser only
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const did = load('did', Math.random().toString(36).slice(2) + Date.now().toString(36));
+save('did', did);
+let blocked = load('blocked', []);
 let model, stream, pc, socket, matched = false, chain = Promise.resolve();
 
 const ready = () => $('start').disabled = !$('ok').checked || (video() && !model);
@@ -122,7 +128,7 @@ async function next() {
     }
   } else if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; $('local').srcObject = null; }
   status('Finding someone…');
-  socket.emit('next', { mode: $('mode').value, me: $('me').value, want: $('want').value });
+  socket.emit('next', { did, blocked, mode: $('mode').value, me: $('me').value, want: $('want').value });
   clearTimeout(timer);
   if ($('want').value !== 'any') timer = setTimeout(() => $('any').hidden = false, 30000);
 }
@@ -135,7 +141,8 @@ $('start').onclick = () => {
   socket.on('banned', () => { reset(); status('You are banned.'); $('start').disabled = true; });
   socket.on('left', () => { reset(); status('Chat ended. Press Next.'); });
   socket.on('msg', t => { heard = [...heard, t].slice(-10); add('Stranger: ' + t); });
-  socket.on('matched', async first => {
+  socket.on('matched', async (first, id) => {
+    partner = id;
     reset(); matched = true; status('Connected'); $('report').disabled = false;
     if (!video()) return;
     const c = pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
@@ -161,6 +168,7 @@ function snapshot() {
 function report(auto) {
   if (!matched) return;
   matched = false;
+  if (partner) { blocked = [...blocked, partner].slice(-200); save('blocked', blocked); }
   socket.emit('report', { auto, chat: heard, reason: $('reason').value, img: $('remote').videoWidth ? snapshot() : null });
 }
 $('report').onclick = () => report(false);
