@@ -8,6 +8,7 @@
 :root{--bg:#16213a;--panel:#223054;--text:#f4f6fb;--go:#ffc94a;--stop:#ff6b6b}
 body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}
 main{max-width:720px;margin:auto;padding:12px}
+.vids[hidden]{display:none}
 .vids{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
 video{width:100%;aspect-ratio:4/3;background:#000;border-radius:12px;object-fit:cover}
 video.blur{filter:blur(30px)}
@@ -22,7 +23,8 @@ button:disabled{opacity:.4}
 <body>
 <main>
 <h1>TalkLoop</h1>
-<p><label><input type="checkbox" id="ok"> I am 18 or older. No nudity. If I am reported or auto-flagged, a moderator may see a snapshot of my video.</label></p>
+<p><label><input type="checkbox" id="ok"> I am 18 or older. No nudity. If I am reported or auto-flagged, a moderator may see a snapshot of my video or my recent messages.</label></p>
+<p><label>Chat type <select id="mode"><option value="video">Video</option><option value="text">Text only</option></select></label></p>
 <p><label>I am <select id="me"><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></label>
 <label>Talk to <select id="want"><option value="any">Anyone</option><option value="male">Male</option><option value="female">Female</option></select></label></p>
 <p><button id="start" disabled>Start</button> <select id="reason"><option value="abuse">Nudity / abuse</option><option value="gender">Fake gender</option></select> <button id="report" disabled>Report</button> <button id="any" hidden>Talk to anyone instead</button> <span id="status">Loading safety check…</span></p>
@@ -38,38 +40,59 @@ const $ = id => document.getElementById(id);
 let timer;
 const status = t => $('status').textContent = t;
 const add = t => { const p = document.createElement('div'); p.textContent = t; $('log').append(p); $('log').scrollTop = 1e9; };
+const video = () => $('mode').value === 'video';
+let heard = [];
 let model, stream, pc, socket, matched = false, chain = Promise.resolve();
 
-try {
-  const nsfw = await import('https://esm.sh/nsfwjs@4.2.1');
-  model = await nsfw.load();
-  status('Ready');
-  $('start').disabled = !$('ok').checked;
-} catch (e) { status('Safety check failed to load, so chat is off. Reload the page.'); }
-$('ok').onchange = () => $('start').disabled = !model || !$('ok').checked;
+const ready = () => $('start').disabled = !$('ok').checked || (video() && !model);
+(async () => {
+  try {
+    const nsfw = await import('https://esm.sh/nsfwjs@4.2.1');
+    model = await nsfw.load();
+    if (!socket) status('Ready');
+  } catch (e) { if (video()) status('Video safety check failed. Reload, or choose Text only.'); }
+  ready();
+})();
+$('ok').onchange = ready;
+$('mode').onchange = () => {
+  document.querySelector('.vids').hidden = !video();
+  ready();
+  if (socket) next();
+};
 
 function reset() {
   clearTimeout(timer); $('any').hidden = true;
   pc?.close(); pc = null; matched = false;
   $('remote').srcObject = null; $('remote').className = 'blur'; $('report').disabled = true;
 }
-function next() { reset(); $('log').textContent = ''; status('Finding someone…'); socket.emit('next', { me: $('me').value, want: $('want').value });
+async function next() {
+  socket.emit('stop'); reset(); heard = []; $('log').textContent = '';
+  if (video()) {
+    if (!model) return status('Video safety check is not ready.');
+    if (!stream) {
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
+      catch (e) { return status('Allow camera and mic, then press Next.'); }
+      $('local').srcObject = stream;
+    }
+  } else if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; $('local').srcObject = null; }
+  status('Finding someone…');
+  socket.emit('next', { mode: $('mode').value, me: $('me').value, want: $('want').value });
+  clearTimeout(timer);
   if ($('want').value !== 'any') timer = setTimeout(() => $('any').hidden = false, 30000);
 }
 $('any').onclick = () => { $('want').value = 'any'; next(); };
 
-$('start').onclick = async () => {
+$('start').onclick = () => {
   if (socket) return next();
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
-  catch (e) { return status('Allow camera and mic, then press Start again.'); }
-  $('local').srcObject = stream; $('start').textContent = 'Next';
+  $('start').textContent = 'Next';
   socket = SERVER ? io(SERVER) : io();
   socket.on('connect', next);
   socket.on('banned', () => { reset(); status('You are banned.'); $('start').disabled = true; });
   socket.on('left', () => { reset(); status('Chat ended. Press Next.'); });
-  socket.on('msg', t => add('Stranger: ' + t));
+  socket.on('msg', t => { heard = [...heard, t].slice(-10); add('Stranger: ' + t); });
   socket.on('matched', async first => {
     reset(); matched = true; status('Connected'); $('report').disabled = false;
+    if (!video()) return;
     const c = pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     stream.getTracks().forEach(t => c.addTrack(t, stream));
     c.ontrack = e => $('remote').srcObject = e.streams[0];
@@ -93,7 +116,7 @@ function snapshot() {
 function report(auto) {
   if (!matched) return;
   matched = false;
-  socket.emit('report', { auto, reason: $('reason').value, img: $('remote').videoWidth ? snapshot() : null });
+  socket.emit('report', { auto, chat: heard, reason: $('reason').value, img: $('remote').videoWidth ? snapshot() : null });
 }
 $('report').onclick = () => report(false);
 
