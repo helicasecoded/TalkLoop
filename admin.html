@@ -15,6 +15,7 @@ socket.on('flag', f => {
   const box = document.createElement('div');
   box.append(f.auto ? 'Auto flag' : 'User report: ' + f.reason);
   if (f.img) { const i = new Image(); i.src = f.img; i.onclick = () => i.style.filter = ''; box.append(i); }
+  for (const t of f.chat || []) { const p = document.createElement('p'); p.textContent = t; box.append(p); }
   for (const [name, act] of [['Ban', () => socket.emit('ban', f.id)], ['Ignore', () => {}]]) {
     const b = document.createElement('button'); b.textContent = name;
     b.onclick = () => { act(); box.remove(); };
